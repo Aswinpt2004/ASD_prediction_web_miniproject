@@ -4,7 +4,7 @@ import { useState, useEffect } from "react"
 import { useParams, useSearchParams, useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
+import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Loader2, Save } from "lucide-react"
 import { questionnaireService, type Questionnaire } from "@/lib/questionnaire-service"
 import { assessmentService } from "@/lib/assessment-service"
 
@@ -23,10 +23,28 @@ export default function QuestionnairePage() {
   const [showResults, setShowResults] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [assessmentResult, setAssessmentResult] = useState<any>(null)
+  const [lastSaved, setLastSaved] = useState<Date | null>(null)
+  const [hasDraft, setHasDraft] = useState(false)
+
+  // Storage key for draft answers
+  const getDraftKey = () => `questionnaire_draft_${id}_${childId}`
 
   useEffect(() => {
     loadQuestionnaire()
   }, [id])
+
+  // Auto-save answers to localStorage whenever they change
+  useEffect(() => {
+    if (questionnaire && answers.some(a => a !== null)) {
+      const draftKey = getDraftKey()
+      localStorage.setItem(draftKey, JSON.stringify({
+        answers,
+        currentQuestion,
+        timestamp: new Date().toISOString()
+      }))
+      setLastSaved(new Date())
+    }
+  }, [answers, currentQuestion, questionnaire])
 
   const loadQuestionnaire = async () => {
     try {
@@ -40,7 +58,26 @@ export default function QuestionnairePage() {
       }
       
       setQuestionnaire(data)
-      setAnswers(new Array(data.questions.length).fill(null))
+      
+      // Try to load draft answers
+      const draftKey = getDraftKey()
+      const savedDraft = localStorage.getItem(draftKey)
+      
+      if (savedDraft) {
+        try {
+          const draft = JSON.parse(savedDraft)
+          setAnswers(draft.answers)
+          setCurrentQuestion(draft.currentQuestion || 0)
+          setHasDraft(true)
+          setLastSaved(new Date(draft.timestamp))
+          console.log('[Questionnaire] Loaded draft:', draft)
+        } catch (err) {
+          console.error('Error parsing draft:', err)
+          setAnswers(new Array(data.questions.length).fill(null))
+        }
+      } else {
+        setAnswers(new Array(data.questions.length).fill(null))
+      }
     } catch (err) {
       console.error('Error loading questionnaire:', err)
       setError('Failed to load questionnaire')
@@ -76,6 +113,15 @@ export default function QuestionnairePage() {
     const newAnswers = [...answers]
     newAnswers[currentQuestion] = answer
     setAnswers(newAnswers)
+  }
+
+  const handleClearDraft = () => {
+    const draftKey = getDraftKey()
+    localStorage.removeItem(draftKey)
+    setAnswers(new Array(questionnaire.questions.length).fill(null))
+    setCurrentQuestion(0)
+    setHasDraft(false)
+    setLastSaved(null)
   }
 
   const calculateScore = () => {
@@ -128,6 +174,11 @@ export default function QuestionnairePage() {
       })
 
       console.log('[Questionnaire] Assessment saved:', result)
+      
+      // Clear draft on successful submission
+      const draftKey = getDraftKey()
+      localStorage.removeItem(draftKey)
+      
       setAssessmentResult(result)
       setShowResults(true)
     } catch (err) {
@@ -248,6 +299,31 @@ export default function QuestionnairePage() {
         <h1 className="text-3xl font-bold text-slate-900 mb-2">{questionnaire.name}</h1>
         <p className="text-slate-600">{questionnaire.fullName}</p>
       </div>
+
+      {/* Draft Recovery Alert */}
+      {hasDraft && (
+        <Card className="p-4 mb-6 bg-blue-50 border-blue-200">
+          <div className="flex items-start justify-between">
+            <div className="flex items-start gap-3 flex-1">
+              <Save className="w-5 h-5 text-blue-600 mt-0.5" />
+              <div>
+                <p className="font-semibold text-blue-900">Draft Recovered</p>
+                <p className="text-sm text-blue-800 mt-1">
+                  Your previous progress has been recovered. Last saved {lastSaved ? lastSaved.toLocaleString() : 'recently'}.
+                </p>
+              </div>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-blue-600 hover:text-blue-700 hover:bg-blue-100"
+              onClick={handleClearDraft}
+            >
+              Start Over
+            </Button>
+          </div>
+        </Card>
+      )}
 
       {/* Warning if no child ID */}
       {(!childId || childId === 'null' || childId === 'undefined') && (

@@ -4,11 +4,12 @@ import { useState, useEffect } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { Plus, AlertCircle, CheckCircle2, Clock, TrendingUp, MessageSquare, FileText, Upload, Loader2 } from "lucide-react"
+import { Plus, AlertCircle, CheckCircle2, Clock, TrendingUp, MessageSquare, FileText, Upload, Loader2, TrendingDown } from "lucide-react"
 import { childService, type Child } from "@/lib/child-service"
 import { reportService } from "@/lib/report-service"
 import { assessmentService } from "@/lib/assessment-service"
 import { questionnaireService } from "@/lib/questionnaire-service"
+import { progressService, type ProgressData } from "@/lib/progress-service"
 
 export default function CaretakerDashboard() {
   const [children, setChildren] = useState<Child[]>([])
@@ -18,6 +19,7 @@ export default function CaretakerDashboard() {
   const [assessmentCompletion, setAssessmentCompletion] = useState<Record<string, { completed: number, total: number, allComplete: boolean }>>({})
   const [totalQuestionnaires, setTotalQuestionnaires] = useState(0)
   const [generatingReport, setGeneratingReport] = useState<Record<string, boolean>>({})
+  const [progressData, setProgressData] = useState<Record<string, ProgressData | null>>({})
 
   useEffect(() => {
     fetchChildren()
@@ -35,6 +37,8 @@ export default function CaretakerDashboard() {
         // Fetch report counts and assessment completion for each child
         await fetchReportCounts(response.data)
         await fetchAssessmentCompletion(response.data, questionnaires.length)
+        // Fetch progress data for each child
+        await fetchProgressData(response.data)
       } else {
         setError(response.error || "Failed to load children")
       }
@@ -44,6 +48,22 @@ export default function CaretakerDashboard() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const fetchProgressData = async (childrenList: Child[]) => {
+    const progress: Record<string, ProgressData | null> = {}
+    await Promise.all(
+      childrenList.map(async (child) => {
+        try {
+          const data = await progressService.getProgressData(child._id)
+          progress[child._id] = data
+        } catch (err) {
+          console.error(`Error fetching progress for child ${child._id}:`, err)
+          progress[child._id] = null
+        }
+      })
+    )
+    setProgressData(progress)
   }
 
   const fetchReportCounts = async (childrenList: Child[]) => {
@@ -327,6 +347,36 @@ export default function CaretakerDashboard() {
                     </Button>
                   )}
                 </div>
+
+                {/* Progress Tracking - Show if assessments have been taken */}
+                {progressData[child._id]?.totalAttempts > 0 && (
+                  <div className="mb-3 p-3 bg-purple-50 rounded-lg border border-purple-200">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-xs font-semibold text-purple-900">Assessment Trends</span>
+                      <Link href={`/caretaker/child-progress?childId=${child._id}`}>
+                        <button className="text-xs text-purple-600 hover:text-purple-700 font-medium">View Details →</button>
+                      </Link>
+                    </div>
+                    <div className="space-y-1">
+                      {Object.values(progressData[child._id]?.byQuestionnaire || {})
+                        .slice(0, 2)
+                        .map((q: any) => (
+                          <div key={q.questionnaireId} className="flex items-center justify-between text-xs">
+                            <span className="text-purple-900 font-medium">{q.questionnaireName}:</span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-purple-700">{q.latestScore}</span>
+                              <span className={`px-1.5 py-0.5 rounded text-xs font-semibold ${getRiskColor(q.latestRisk)}`}>
+                                {q.latestRisk}
+                              </span>
+                              <span className="text-purple-600">
+                                {q.trend === "improving" ? "↓" : q.trend === "worsening" ? "↑" : "→"}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
                 
                 {/* Generate Report Button */}
                 {assessmentCompletion[child._id]?.allComplete && (
