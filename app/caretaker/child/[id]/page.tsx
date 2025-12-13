@@ -22,6 +22,7 @@ import { childService, type Child } from "@/lib/child-service"
 import { assessmentService, type AssessmentData } from "@/lib/assessment-service"
 import { questionnaireService, type Questionnaire } from "@/lib/questionnaire-service"
 import { reportService } from "@/lib/report-service"
+import GameLauncher from "@/components/game-launcher"
 
 export default function ChildViewPage() {
   const params = useParams()
@@ -130,13 +131,19 @@ export default function ChildViewPage() {
 
   // Check if all questionnaires are completed
   const completedQuestionnaireIds = new Set(
-    assessments.map(a => a.questionnaireId).filter(Boolean)
+    assessments.map(a => {
+      // Handle both populated object and string ID
+      if (typeof a.questionnaireId === 'object' && a.questionnaireId?._id) {
+        return a.questionnaireId._id
+      }
+      return a.questionnaireId
+    }).filter(Boolean)
   )
   const allQuestionnairesCompleted = questionnaires.every(q => 
     completedQuestionnaireIds.has(q._id)
   )
   const totalQuestionnaires = questionnaires.length
-  const completedCount = assessments.length
+  const completedCount = completedQuestionnaireIds.size
 
   const getRiskColor = (level: string) => {
     switch (level?.toLowerCase()) {
@@ -226,49 +233,9 @@ export default function ChildViewPage() {
         </Card>
       )}
 
-      {/* Progress Card */}
-      <Card className="p-6 mb-6">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold">Assessment Progress</h3>
-          <span className="text-sm text-slate-600">
-            {completedCount} of {totalQuestionnaires} completed
-          </span>
-        </div>
-        
-        <div className="w-full bg-slate-200 rounded-full h-3 mb-4">
-          <div 
-            className="bg-primary h-3 rounded-full transition-all"
-            style={{ width: `${(completedCount / totalQuestionnaires) * 100}%` }}
-          />
-        </div>
-
-        {!allQuestionnairesCompleted && (
-          <div className="flex items-start gap-3 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
-            <Clock className="w-5 h-5 text-yellow-600 mt-0.5" />
-            <div>
-              <p className="text-sm font-semibold text-yellow-900">
-                Complete all questionnaires to generate comprehensive report
-              </p>
-              <p className="text-xs text-yellow-700 mt-1">
-                {totalQuestionnaires - completedCount} questionnaire(s) remaining
-              </p>
-            </div>
-          </div>
-        )}
-
-        {allQuestionnairesCompleted && (
-          <div className="flex items-start gap-3 p-3 bg-green-50 border border-green-200 rounded-lg">
-            <CheckCircle2 className="w-5 h-5 text-green-600 mt-0.5" />
-            <p className="text-sm font-semibold text-green-900">
-              All questionnaires completed! You can now generate a comprehensive report.
-            </p>
-          </div>
-        )}
-      </Card>
-
       {/* Tabs */}
       <Tabs defaultValue="assessments" className="w-full">
-        <TabsList className="grid w-full grid-cols-3">
+        <TabsList className="grid w-full grid-cols-4">
           <TabsTrigger value="assessments">
             <Activity className="w-4 h-4 mr-2" />
             Assessments
@@ -281,73 +248,231 @@ export default function ChildViewPage() {
             <Upload className="w-4 h-4 mr-2" />
             Media
           </TabsTrigger>
+          <TabsTrigger value="games">
+            <Activity className="w-4 h-4 mr-2" />
+            Games
+          </TabsTrigger>
         </TabsList>
 
         {/* Assessments Tab */}
         <TabsContent value="assessments" className="mt-6">
           <div className="space-y-4">
+            {/* Progress Card */}
+            <Card className="p-6">
+              {(() => {
+                // Get current attempt number
+                const currentAttempt = assessments.length > 0 
+                  ? assessments.reduce((max, a) => Math.max(max, a.attemptNumber || 1), 0)
+                  : 1
+                
+                // Get assessments for current attempt
+                const currentAttemptAssessments = assessments.filter(a => 
+                  (a.attemptNumber || 1) === currentAttempt)
+                
+                const currentAttemptQuestionnaires = new Set(
+                  currentAttemptAssessments.map(a => 
+                    typeof a.questionnaireId === 'object' ? a.questionnaireId._id : a.questionnaireId
+                  )
+                )
+                
+                const currentAttemptCount = currentAttemptQuestionnaires.size
+                const currentAttemptComplete = questionnaires.every(q => 
+                  currentAttemptQuestionnaires.has(q._id))
+
+                return (
+                  <>
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="text-lg font-semibold">Current Attempt Progress</h3>
+                      <span className="text-sm text-slate-600">
+                        Attempt #{currentAttempt}: {currentAttemptCount} of {totalQuestionnaires} completed
+                      </span>
+                    </div>
+                    
+                    <div className="w-full bg-slate-200 rounded-full h-3 mb-4">
+                      <div 
+                        className="bg-primary h-3 rounded-full transition-all"
+                        style={{ width: `${(currentAttemptCount / totalQuestionnaires) * 100}%` }}
+                      />
+                    </div>
+
+                    {!currentAttemptComplete && (
+                      <div className="flex items-start gap-3 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
+                        <Clock className="w-5 h-5 text-yellow-600 mt-0.5" />
+                        <div>
+                          <p className="text-sm font-semibold text-yellow-900">
+                            Complete all questionnaires in Attempt #{currentAttempt}
+                          </p>
+                          <p className="text-xs text-yellow-700 mt-1">
+                            {totalQuestionnaires - currentAttemptCount} questionnaire(s) remaining
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {currentAttemptComplete && (
+                      <div className="flex items-start gap-3 p-3 bg-green-50 border border-green-200 rounded-lg">
+                        <CheckCircle2 className="w-5 h-5 text-green-600 mt-0.5" />
+                        <p className="text-sm font-semibold text-green-900">
+                          Attempt #{currentAttempt} completed! You can start a new attempt or generate a report.
+                        </p>
+                      </div>
+                    )}
+                  </>
+                )
+              })()}
+            </Card>
+
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold">Completed Assessments</h3>
-              <Link href={`/caretaker/questionnaires?childId=${childId}`}>
-                <Button size="sm">
-                  <FileText className="w-4 h-4 mr-2" />
-                  Take New Assessment
-                </Button>
-              </Link>
+              <h3 className="text-lg font-semibold">Assessment Attempts</h3>
+              <div className="flex gap-2">
+                {(() => {
+                  // Get current attempt number - highest attempt across all questionnaires
+                  const currentAttempt = assessments.reduce((max, a) => 
+                    Math.max(max, a.attemptNumber || 1), 0)
+                  
+                  // Check if current attempt is complete (all questionnaires done for this attempt)
+                  const currentAttemptAssessments = assessments.filter(a => 
+                    (a.attemptNumber || 1) === currentAttempt)
+                  const currentAttemptQuestionnaires = new Set(
+                    currentAttemptAssessments.map(a => 
+                      typeof a.questionnaireId === 'object' ? a.questionnaireId._id : a.questionnaireId
+                    )
+                  )
+                  const currentAttemptComplete = questionnaires.every(q => 
+                    currentAttemptQuestionnaires.has(q._id))
+
+                  if (assessments.length === 0) {
+                    return (
+                      <Link href={`/caretaker/questionnaires?childId=${childId}&attemptNumber=1`}>
+                        <Button size="sm">
+                          <FileText className="w-4 h-4 mr-2" />
+                          Start First Attempt
+                        </Button>
+                      </Link>
+                    )
+                  } else if (currentAttemptComplete) {
+                    return (
+                      <Link href={`/caretaker/questionnaires?childId=${childId}&attemptNumber=${currentAttempt + 1}`}>
+                        <Button size="sm">
+                          <FileText className="w-4 h-4 mr-2" />
+                          Start Attempt #{currentAttempt + 1}
+                        </Button>
+                      </Link>
+                    )
+                  } else {
+                    return (
+                      <Link href={`/caretaker/questionnaires?childId=${childId}&attemptNumber=${currentAttempt}`}>
+                        <Button size="sm" variant="outline">
+                          <Clock className="w-4 h-4 mr-2" />
+                          Continue Attempt #{currentAttempt}
+                        </Button>
+                      </Link>
+                    )
+                  }
+                })()}
+              </div>
             </div>
 
             {assessments.length === 0 ? (
               <Card className="p-8 text-center">
                 <Activity className="w-12 h-12 text-slate-300 mx-auto mb-4" />
                 <p className="text-slate-600 mb-4">No assessments completed yet</p>
-                <Link href={`/caretaker/questionnaires?childId=${childId}`}>
-                  <Button>Start First Assessment</Button>
+                <Link href={`/caretaker/questionnaires?childId=${childId}&attemptNumber=1`}>
+                  <Button>Start First Attempt</Button>
                 </Link>
               </Card>
             ) : (
               <div className="space-y-4">
-                {assessments.map((assessment) => (
-                  <Card key={assessment._id} className="p-6">
-                    <div className="flex items-start justify-between mb-4">
-                      <div>
-                        <h4 className="font-semibold text-lg">{assessment.type}</h4>
-                        <p className="text-sm text-slate-600">
-                          {new Date(assessment.createdAt).toLocaleDateString()} at{' '}
-                          {new Date(assessment.createdAt).toLocaleTimeString()}
-                        </p>
-                      </div>
-                      <span className={`px-3 py-1 rounded-full text-xs font-semibold border ${getRiskColor(assessment.risk)}`}>
-                        {assessment.risk} Risk
-                      </span>
-                    </div>
+                {(() => {
+                  // Group assessments by attemptNumber
+                  const byAttempt: Record<number, typeof assessments> = {}
+                  assessments.forEach(assessment => {
+                    const attemptNum = assessment.attemptNumber || 1
+                    if (!byAttempt[attemptNum]) {
+                      byAttempt[attemptNum] = []
+                    }
+                    byAttempt[attemptNum].push(assessment)
+                  })
 
-                    <div className="grid md:grid-cols-2 gap-4 mb-4">
-                      <div className="p-3 bg-slate-50 rounded-lg">
-                        <p className="text-sm text-slate-600 mb-1">Score</p>
-                        <p className="text-2xl font-bold text-slate-900">{assessment.score}</p>
-                      </div>
-                      <div className="p-3 bg-slate-50 rounded-lg">
-                        <p className="text-sm text-slate-600 mb-1">Total Questions</p>
-                        <p className="text-2xl font-bold text-slate-900">
-                          {Object.keys(assessment.answers || {}).length}
-                        </p>
-                      </div>
-                    </div>
+                  // Sort by attempt number ascending (1, 2, 3...)
+                  const sortedAttempts = Object.entries(byAttempt).sort(([a], [b]) => Number(a) - Number(b))
 
-                    {assessment.llmAnalysis?.summary && (
-                      <div className="p-4 bg-purple-50 border border-purple-200 rounded-lg">
-                        <h5 className="font-semibold text-purple-900 mb-2">AI Analysis</h5>
-                        <p className="text-sm text-purple-800 mb-3">{assessment.llmAnalysis.summary}</p>
-                        {assessment.llmAnalysis.recommendations && (
-                          <div className="mt-3 pt-3 border-t border-purple-200">
-                            <p className="text-xs font-semibold text-purple-900 mb-1">Recommendations:</p>
-                            <p className="text-xs text-purple-800">{assessment.llmAnalysis.recommendations}</p>
+                  return sortedAttempts.map(([attemptNum, attemptAssessments]) => {
+                    // Check if this attempt is complete
+                    const attemptQuestionnaires = new Set(
+                      attemptAssessments.map(a => 
+                        typeof a.questionnaireId === 'object' ? a.questionnaireId._id : a.questionnaireId
+                      )
+                    )
+                    const isComplete = questionnaires.every(q => attemptQuestionnaires.has(q._id))
+
+                    return (
+                      <div key={attemptNum} className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <h4 className="text-lg font-bold text-slate-900">Attempt {attemptNum}</h4>
+                            <p className="text-sm text-slate-500">{attemptAssessments.length}/{totalQuestionnaires} completed</p>
                           </div>
+                          {isComplete ? (
+                            <span className="px-3 py-1 bg-green-100 text-green-700 border border-green-300 rounded-full text-sm font-semibold">
+                              Complete
+                            </span>
+                          ) : (
+                            <span className="px-3 py-1 bg-yellow-100 text-yellow-700 border border-yellow-300 rounded-full text-sm font-semibold">
+                              In Progress
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                          {attemptAssessments.map(assessment => (
+                            <Card key={assessment._id} className="p-4 hover:shadow-md transition-shadow">
+                              <div className="flex items-start justify-between mb-3">
+                                <h5 className="font-bold text-slate-900">{assessment.type}</h5>
+                                <span className={`px-2 py-1 rounded-full text-xs font-semibold border ${getRiskColor(assessment.risk)}`}>
+                                  {assessment.risk}
+                                </span>
+                              </div>
+                              
+                              <p className="text-xs text-slate-500 mb-3">
+                                {new Date(assessment.createdAt).toLocaleDateString()}
+                              </p>
+
+                              <div className="grid grid-cols-2 gap-3">
+                                <div className="text-center p-3 bg-slate-50 rounded-lg">
+                                  <p className="text-xs text-slate-600 mb-1">Score</p>
+                                  <p className="text-2xl font-bold text-slate-900">{assessment.score}</p>
+                                </div>
+                                <div className="text-center p-3 bg-slate-50 rounded-lg">
+                                  <p className="text-xs text-slate-600 mb-1">Questions</p>
+                                  <p className="text-2xl font-bold text-slate-900">
+                                    {Object.keys(assessment.answers || {}).length}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {assessment.llmAnalysis?.summary && (
+                                <div className="mt-3 p-3 bg-purple-50 border border-purple-200 rounded-lg">
+                                  <p className="text-xs font-semibold text-purple-900 mb-1">AI Analysis</p>
+                                  <p className="text-xs text-purple-800 line-clamp-3">{assessment.llmAnalysis.summary}</p>
+                                </div>
+                              )}
+                            </Card>
+                          ))}
+                        </div>
+
+                        {/* Show missing questionnaires for incomplete attempts */}
+                        {!isComplete && (
+                          <Card className="p-3 bg-yellow-50 border border-yellow-200">
+                            <p className="text-sm font-semibold text-yellow-900">
+                              Remaining: {questionnaires.filter(q => !attemptQuestionnaires.has(q._id)).map(q => q.name).join(', ')}
+                            </p>
+                          </Card>
                         )}
                       </div>
-                    )}
-                  </Card>
-                ))}
+                    )
+                  })
+                })()}
               </div>
             )}
           </div>
@@ -411,6 +536,11 @@ export default function ChildViewPage() {
               </Button>
             </Link>
           </Card>
+        </TabsContent>
+
+        {/* Games Tab */}
+        <TabsContent value="games" className="mt-6">
+          <GameLauncher childId={childId} />
         </TabsContent>
       </Tabs>
     </div>
