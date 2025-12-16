@@ -74,7 +74,43 @@ export default function ChildViewPage() {
     }
   }
 
-  const handleGenerateCombinedReport = async () => {
+  const handleGenerateProgressReport = async () => {
+    try {
+      setGeneratingReport(true)
+      setError("")
+
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL
+      const token = localStorage.getItem("token")
+
+      const response = await fetch(`${apiUrl}/api/reports/generate-progress`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ 
+          childId,
+          compareAllAttempts: true 
+        })
+      })
+
+      const data = await response.json()
+      
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to generate report')
+      }
+
+      alert('Progress report generated successfully!')
+      await loadChildData() // Reload to show new report
+    } catch (err: any) {
+      console.error('Error generating report:', err)
+      setError(err.message || 'Failed to generate progress report')
+    } finally {
+      setGeneratingReport(false)
+    }
+  }
+
+  const handleGenerateAttemptReport = async (attemptNumber: number) => {
     try {
       setGeneratingReport(true)
       setError("")
@@ -88,7 +124,10 @@ export default function ChildViewPage() {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
-        body: JSON.stringify({ childId })
+        body: JSON.stringify({ 
+          childId,
+          attemptNumber // Pass attempt number to filter assessments
+        })
       })
 
       const data = await response.json()
@@ -97,11 +136,11 @@ export default function ChildViewPage() {
         throw new Error(data.error || 'Failed to generate report')
       }
 
-      alert('Combined report generated successfully!')
+      alert(`Report for Attempt ${attemptNumber} generated successfully!`)
       await loadChildData() // Reload to show new report
     } catch (err: any) {
       console.error('Error generating report:', err)
-      setError(err.message || 'Failed to generate combined report')
+      setError(err.message || 'Failed to generate attempt report')
     } finally {
       setGeneratingReport(false)
     }
@@ -194,26 +233,6 @@ export default function ChildViewPage() {
                 Manage Doctor Access
               </Button>
             </Link>
-
-            {allQuestionnairesCompleted && (
-              <Button 
-                onClick={handleGenerateCombinedReport}
-                disabled={generatingReport}
-                className="flex items-center gap-2"
-              >
-                {generatingReport ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Generating...
-                  </>
-                ) : (
-                  <>
-                    <FileText className="w-4 h-4" />
-                    Generate Combined Report
-                  </>
-                )}
-              </Button>
-            )}
           </div>
         </div>
 
@@ -330,6 +349,10 @@ export default function ChildViewPage() {
                   const currentAttempt = assessments.reduce((max, a) => 
                     Math.max(max, a.attemptNumber || 1), 0)
                   
+                  // Count total unique attempts
+                  const uniqueAttempts = new Set(assessments.map(a => a.attemptNumber || 1)).size
+                  const hasMultipleAttempts = uniqueAttempts > 1
+                  
                   // Check if current attempt is complete (all questionnaires done for this attempt)
                   const currentAttemptAssessments = assessments.filter(a => 
                     (a.attemptNumber || 1) === currentAttempt)
@@ -341,34 +364,53 @@ export default function ChildViewPage() {
                   const currentAttemptComplete = questionnaires.every(q => 
                     currentAttemptQuestionnaires.has(q._id))
 
-                  if (assessments.length === 0) {
-                    return (
-                      <Link href={`/caretaker/questionnaires?childId=${childId}&attemptNumber=1`}>
-                        <Button size="sm">
-                          <FileText className="w-4 h-4 mr-2" />
-                          Start First Attempt
+                  return (
+                    <>
+                      {hasMultipleAttempts && (
+                        <Button 
+                          size="sm" 
+                          variant="outline"
+                          onClick={handleGenerateProgressReport}
+                          disabled={generatingReport}
+                        >
+                          {generatingReport ? (
+                            <>
+                              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                              Generating...
+                            </>
+                          ) : (
+                            <>
+                              <FileText className="w-4 h-4 mr-2" />
+                              Generate Progress Report
+                            </>
+                          )}
                         </Button>
-                      </Link>
-                    )
-                  } else if (currentAttemptComplete) {
-                    return (
-                      <Link href={`/caretaker/questionnaires?childId=${childId}&attemptNumber=${currentAttempt + 1}`}>
-                        <Button size="sm">
-                          <FileText className="w-4 h-4 mr-2" />
-                          Start Attempt #{currentAttempt + 1}
-                        </Button>
-                      </Link>
-                    )
-                  } else {
-                    return (
-                      <Link href={`/caretaker/questionnaires?childId=${childId}&attemptNumber=${currentAttempt}`}>
-                        <Button size="sm" variant="outline">
-                          <Clock className="w-4 h-4 mr-2" />
-                          Continue Attempt #{currentAttempt}
-                        </Button>
-                      </Link>
-                    )
-                  }
+                      )}
+                      
+                      {assessments.length === 0 ? (
+                        <Link href={`/caretaker/questionnaires?childId=${childId}&attemptNumber=1`}>
+                          <Button size="sm">
+                            <FileText className="w-4 h-4 mr-2" />
+                            Start First Attempt
+                          </Button>
+                        </Link>
+                      ) : currentAttemptComplete ? (
+                        <Link href={`/caretaker/questionnaires?childId=${childId}&attemptNumber=${currentAttempt + 1}`}>
+                          <Button size="sm">
+                            <FileText className="w-4 h-4 mr-2" />
+                            Start Attempt #{currentAttempt + 1}
+                          </Button>
+                        </Link>
+                      ) : (
+                        <Link href={`/caretaker/questionnaires?childId=${childId}&attemptNumber=${currentAttempt}`}>
+                          <Button size="sm" variant="outline">
+                            <Clock className="w-4 h-4 mr-2" />
+                            Continue Attempt #{currentAttempt}
+                          </Button>
+                        </Link>
+                      )}
+                    </>
+                  )
                 })()}
               </div>
             </div>
@@ -413,15 +455,36 @@ export default function ChildViewPage() {
                             <h4 className="text-lg font-bold text-slate-900">Attempt {attemptNum}</h4>
                             <p className="text-sm text-slate-500">{attemptAssessments.length}/{totalQuestionnaires} completed</p>
                           </div>
-                          {isComplete ? (
-                            <span className="px-3 py-1 bg-green-100 text-green-700 border border-green-300 rounded-full text-sm font-semibold">
-                              Complete
-                            </span>
-                          ) : (
-                            <span className="px-3 py-1 bg-yellow-100 text-yellow-700 border border-yellow-300 rounded-full text-sm font-semibold">
-                              In Progress
-                            </span>
-                          )}
+                          <div className="flex items-center gap-2">
+                            {isComplete ? (
+                              <>
+                                <Button 
+                                  size="sm" 
+                                  onClick={() => handleGenerateAttemptReport(Number(attemptNum))}
+                                  disabled={generatingReport}
+                                >
+                                  {generatingReport ? (
+                                    <>
+                                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                      Generating...
+                                    </>
+                                  ) : (
+                                    <>
+                                      <FileText className="w-4 h-4 mr-2" />
+                                      Generate Report
+                                    </>
+                                  )}
+                                </Button>
+                                <span className="px-3 py-1 bg-green-100 text-green-700 border border-green-300 rounded-full text-sm font-semibold">
+                                  Complete
+                                </span>
+                              </>
+                            ) : (
+                              <span className="px-3 py-1 bg-yellow-100 text-yellow-700 border border-yellow-300 rounded-full text-sm font-semibold">
+                                In Progress
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
